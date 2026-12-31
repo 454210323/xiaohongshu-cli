@@ -1,12 +1,11 @@
 """Authentication commands: login, status, logout."""
 
-import time
 
 import click
 
 from ..client import XhsClient
 from ..command_normalizers import normalize_xhs_user_payload
-from ..cookies import clear_cookies, get_cookies
+from ..cookies import clear_cookies
 from ..exceptions import XhsApiError
 from ..formatter import (
     console,
@@ -48,86 +47,27 @@ def _print_status_summary(user: dict[str, object]) -> None:
         console.print(f"  简介: {user['desc']}")
 
 @click.command()
-@click.option(
-    "--cookie-source",
-    type=str,
-    default=None,
-    help="Browser to read cookies from (default: auto-detect all installed browsers)",
-)
 @structured_output_options
-@click.option("--qrcode", "use_qrcode", is_flag=True, default=False,
-              help="Login via QR code (scan with Xiaohongshu app)")
+@click.option("--qrcode", is_flag=True, help="QR is the only login method.")
 @click.pass_context
-def login(ctx, cookie_source: str | None, as_json: bool, as_yaml: bool, use_qrcode: bool):
-    """Log in by extracting cookies from browser, or via QR code."""
+def login(ctx, as_json: bool, as_yaml: bool, qrcode: bool):
+    """Scan a QR code. Never access existing browser profiles."""
+    from .. import vault
+    from ..cookies import save_cookies
+    from ..qr_login import qrcode_login
 
-    if use_qrcode:
-        def _login_with_qrcode() -> None:
-            from ..qr_login import qrcode_login
-
-            cookies = qrcode_login(prefer_browser_assisted=True)
-
-            # Verify by fetching user info (may return guest=true briefly)
-            import time
-            time.sleep(1)  # brief delay for session propagation
-            with XhsClient(cookies) as client:
-                info = client.get_self_info()
-            user = normalize_xhs_user_payload(info)
-
-            if user["guest"]:
-                # Session not yet propagated; still valid
-                if not _emit_payload(
-                    {"authenticated": True, "user": {"id": user["id"]}},
-                    as_json=as_json,
-                    as_yaml=as_yaml,
-                ):
-                    print_success("Logged in (session saved)")
-            else:
-                if not _emit_payload({"authenticated": True, "user": user}, as_json=as_json, as_yaml=as_yaml):
-                    _print_login_success(user)
-
-        handle_errors(
-            _login_with_qrcode,
-            as_json=as_json,
-            as_yaml=as_yaml,
-            prefix="QR login failed",
-        )
-        return
-
-    # Browser cookie extraction (default)
-    if cookie_source is None:
-        cookie_source = ctx.obj.get("cookie_source", "auto") if ctx.obj else "auto"
-
-    def _login_with_browser() -> None:
-        browser, cookies = get_cookies(cookie_source, force_refresh=True)
-        print_success(f"Cookies extracted from {browser}")
-
-        # Verify by fetching user info, retry once if session not yet propagated
+    def verify():
+        vault.password()
+        cookies = qrcode_login()
         with XhsClient(cookies) as client:
-            info = client.get_self_info()
-        user = normalize_xhs_user_payload(info)
-
-        if not _is_valid_login(user):
-            time.sleep(2.5)
-            with XhsClient(cookies) as client:
-                info = client.get_self_info()
-            user = normalize_xhs_user_payload(info)
-
-        if not _is_valid_login(user):
-            raise XhsApiError(
-                "Browser cookies were extracted, but the session appears invalid "
-                "(guest or incomplete profile). Try: xhs login --qrcode"
-            )
-
+            user = normalize_xhs_user_payload(client.get_self_info())
+        if not _is_valid_login(user) or not cookies.get("web_session"):
+            raise XhsApiError("QR login not verified. No session saved.")
+        save_cookies(cookies)
         if not _emit_payload({"authenticated": True, "user": user}, as_json=as_json, as_yaml=as_yaml):
             _print_login_success(user)
 
-    handle_errors(
-        _login_with_browser,
-        as_json=as_json,
-        as_yaml=as_yaml,
-        prefix="Login verification failed",
-    )
+    handle_errors(verify, as_json=as_json, as_yaml=as_yaml, prefix="QR login failed")
 
 
 @click.command()
@@ -139,6 +79,8 @@ def status(ctx, as_json: bool, as_yaml: bool):
         info = run_client_action(ctx, lambda client: client.get_self_info())
         user = normalize_xhs_user_payload(info)
 
+        if not _is_valid_login(user):
+            raise XhsApiError("Session not verified")
         if not _emit_payload({"authenticated": True, "user": user}, as_json=as_json, as_yaml=as_yaml):
             _print_status_summary(user)
 
@@ -152,7 +94,7 @@ def logout(ctx, as_json: bool, as_yaml: bool):
     """Clear saved cookies and log out."""
     clear_cookies()
     if not _emit_payload({"logged_out": True}, as_json=as_json, as_yaml=as_yaml):
-        print_success("Logged out — cookies cleared")
+        print_success("Local session cleared. Server session may remain active.")
 
 
 @click.command()

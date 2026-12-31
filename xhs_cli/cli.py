@@ -1,58 +1,20 @@
-"""CLI entry point for xiaohongshu-cli.
-
-Usage:
-    xhs login / status / logout
-    xhs search <keyword> [--sort popular|latest] [--type video|image] [--page N]
-    xhs read <id_or_url> [--xsec-token TOKEN]
-    xhs comments <id_or_url>
-    xhs user <user_id>
-    xhs user-posts <user_id> [--cursor CURSOR]
-    xhs feed
-    xhs hot [--category CATEGORY]
-    xhs topics <keyword>
-    xhs like <id_or_url> [--undo]
-    xhs favorite <id_or_url>
-    xhs unfavorite <id_or_url>
-    xhs comment <id_or_url> --content "..."
-    xhs reply <id_or_url> --comment-id ID --content "..."
-    xhs favorites [user_id]
-    xhs my-notes [--page N]
-    xhs notifications [--type mentions|likes|connections]
-    xhs unread
-    xhs post --title "..." --body "..." --images img.png
-    xhs delete <id_or_url> [-y]
-"""
-
-from __future__ import annotations
-
+"""Safe CLI. Write operations require explicit, interactive approval."""
 import logging
 
 import click
 
 from . import __version__
 from .commands import auth, creator, interactions, notifications, reading, social
+from .policy import SafeGroup
 
 
-@click.group()
+@click.group(cls=SafeGroup)
 @click.version_option(version=__version__, prog_name="xhs")
-@click.option("-v", "--verbose", is_flag=True, help="Enable debug logging")
-@click.option(
-    "--cookie-source",
-    type=str,
-    default="auto",
-    show_default=True,
-    help="Browser to read cookies from (auto = try all installed browsers)",
-)
-@click.pass_context
-def cli(ctx, verbose: bool, cookie_source: str):
-    """xhs — Xiaohongshu CLI via reverse-engineered API 📕"""
-    ctx.ensure_object(dict)
-    ctx.obj["cookie_source"] = cookie_source
-
-    if verbose:
-        logging.basicConfig(level=logging.DEBUG, format="%(name)s %(message)s")
-    else:
-        logging.basicConfig(level=logging.WARNING)
+@click.option("--write", is_flag=True, help="Request interactive approval for a single write.")
+@click.option("--allow-delete", is_flag=True, help="Additionally allow deletion review.")
+def cli(write, allow_delete):
+    """xhs — QR-only login. Read-only by default. Post previews locally."""
+    logging.basicConfig(level=logging.CRITICAL)
 
 
 # ─── Auth commands ───────────────────────────────────────────────────────────

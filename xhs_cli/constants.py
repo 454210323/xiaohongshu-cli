@@ -18,7 +18,7 @@ APP_ID = "xhs-pc-web"
 PLATFORM = "macOS"
 
 # Config directory
-CONFIG_DIR_NAME = ".xiaohongshu-cli"
-COOKIE_FILE = "cookies.json"
-TOKEN_CACHE_FILE = "token_cache.json"
-INDEX_CACHE_FILE = "index_cache.json"
+CONFIG_DIR_NAME = ".xhs-safe"
+COOKIE_FILE = "cookies.enc"
+TOKEN_CACHE_FILE = "token_cache.enc"
+INDEX_CACHE_FILE = "index_cache.enc"

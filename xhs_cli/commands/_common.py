@@ -12,7 +12,6 @@ from ..cookies import get_cookies
 from ..error_codes import error_code_for_exception
 from ..exceptions import (
     NoCookieError,
-    SessionExpiredError,
     XhsApiError,
 )
 from ..formatter import emit_error, print_error
@@ -27,27 +26,15 @@ def structured_output_options(command: Callable) -> Callable:
     return command
 
 
-def _cookie_source(ctx) -> str:
-    return ctx.obj.get("cookie_source", "auto") if ctx.obj else "auto"
-
-
-def get_client(ctx, *, force_refresh: bool = False) -> XhsClient:
-    """Get a local client from the click context."""
-    _browser, cookies = get_cookies(_cookie_source(ctx), force_refresh=force_refresh)
+def get_client(ctx) -> XhsClient:
+    _, cookies = get_cookies()
     return XhsClient(cookies)
 
 
 def run_client_action(ctx, action: Callable[[XhsClient], T]) -> T:
-    """Run an authenticated client action and retry once with fresh browser cookies."""
-    try:
-        with get_client(ctx) as client:
-            return action(client)
-    except SessionExpiredError as exc:
-        try:
-            with get_client(ctx, force_refresh=True) as client:
-                return action(client)
-        except NoCookieError:
-            raise exc from None
+    """Never replay a command automatically after session expiry."""
+    with get_client(ctx) as client:
+        return action(client)
 
 
 def handle_command(

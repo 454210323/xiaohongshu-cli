@@ -132,7 +132,7 @@ class TestCliBasic:
         monkeypatch.setenv("OUTPUT", "auto")
         monkeypatch.setattr(
             "xhs_cli.commands._common.get_cookies",
-            lambda source, force_refresh=False: (_ for _ in ()).throw(NoCookieError(source)),
+            lambda source="vault": (_ for _ in ()).throw(NoCookieError(source)),
         )
 
         result = runner.invoke(cli, ["read", "abc", "--yaml"])
@@ -173,6 +173,7 @@ class TestCliBasic:
         assert payload["data"]["logged_out"] is True
 
     def test_delete_reports_unsupported_operation(self, monkeypatch):
+        monkeypatch.setattr("xhs_cli.policy.authorize", lambda *args: True)
         monkeypatch.setattr(
             "xhs_cli.commands.creator.run_client_action",
             lambda ctx, action: (_ for _ in ()).throw(
@@ -180,7 +181,7 @@ class TestCliBasic:
             ),
         )
 
-        result = runner.invoke(cli, ["delete", "note-123", "--yes", "--yaml"])
+        result = runner.invoke(cli, ["delete", "note-123", "--yaml"])
 
         assert result.exit_code != 0
         payload = yaml.safe_load(result.output)
@@ -391,6 +392,7 @@ class TestCliBasic:
         ],
     )
     def test_short_index_resolves_for_note_actions(self, monkeypatch, command, extra_args, method_name):
+        monkeypatch.setattr("xhs_cli.policy.authorize", lambda *args: True)
         monkeypatch.setattr(
             "xhs_cli.note_refs.get_note_by_index",
             lambda idx: {
@@ -426,6 +428,7 @@ class TestCliBasic:
         assert called == {"method": method_name, "note_id": "note-abc"}
 
     def test_short_index_resolves_for_comment(self, monkeypatch):
+        monkeypatch.setattr("xhs_cli.policy.authorize", lambda *args: True)
         monkeypatch.setattr(
             "xhs_cli.note_refs.get_note_by_index",
             lambda idx: {
@@ -455,6 +458,7 @@ class TestCliBasic:
         assert called == {"note_id": "note-abc", "content": "hello"}
 
     def test_short_index_resolves_for_reply(self, monkeypatch):
+        monkeypatch.setattr("xhs_cli.policy.authorize", lambda *args: True)
         monkeypatch.setattr(
             "xhs_cli.note_refs.get_note_by_index",
             lambda idx: {

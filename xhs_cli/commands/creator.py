@@ -35,10 +35,10 @@ def post(
     """Publish an image note."""
     def _publish(client):
         file_ids = []
-        for img_path in images:
+        for img_path, digest in zip(images, ctx.meta["image_hashes"], strict=True):
             print_info(f"Uploading {img_path}...")
             permit = client.get_upload_permit()
-            client.upload_file(permit["fileId"], permit["token"], img_path)
+            client.upload_file(permit["fileId"], permit["token"], img_path, expected_hash=digest)
             file_ids.append(permit["fileId"])
             print_success(f"Uploaded: {img_path}")
 
@@ -88,14 +88,11 @@ def my_notes(ctx, page: int, as_json: bool, as_yaml: bool):
 @click.command("delete")
 @click.argument("id_or_url")
 @structured_output_options
-@click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
 @click.pass_context
-def delete(ctx, id_or_url: str, as_json: bool, as_yaml: bool, yes: bool):
+def delete(ctx, id_or_url: str, as_json: bool, as_yaml: bool):
     """Delete a note. Experimental: the public web endpoint is unstable."""
     note_id = extract_note_id(id_or_url)
 
-    if not yes:
-        click.confirm(f"Delete note {note_id}?", abort=True)
 
     try:
         data = run_client_action(ctx, lambda client: client.delete_note(note_id))

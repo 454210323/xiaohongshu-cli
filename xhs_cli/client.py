@@ -22,7 +22,7 @@ from .client_mixins import (
     ReadingEndpointsMixin,
     SocialEndpointsMixin,
 )
-from .constants import CHROME_VERSION, CREATOR_HOST, EDITH_HOST, HOME_URL, USER_AGENT
+from .constants import CHROME_VERSION, CREATOR_HOST, EDITH_HOST, HOME_URL, UPLOAD_HOST, USER_AGENT
 from .cookies import cookies_to_string
 from .creator_signing import sign_creator
 from .exceptions import (
@@ -55,7 +55,7 @@ class XhsClient(
         max_retries: int = 3,
     ):
         self.cookies = cookies
-        self._http = httpx.Client(timeout=timeout, follow_redirects=True)
+        self._http = httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False)
         self._request_delay = request_delay
         self._base_request_delay = request_delay
         self._max_retries = max_retries
@@ -131,7 +131,7 @@ class XhsClient(
         try:
             data = json.loads(text)
         except json.JSONDecodeError:
-            raise XhsApiError(f"Non-JSON response: {text[:200]}") from None
+            raise XhsApiError("Non-JSON response") from None
 
         if data.get("success"):
             return data.get("data", data.get("success"))
@@ -145,7 +145,7 @@ class XhsClient(
             raise SessionExpiredError()
 
         raise XhsApiError(
-            f"API error: {json.dumps(data)[:300]}",
+            "API request failed",
             code=code,
             response=data,
         )
@@ -158,24 +158,36 @@ class XhsClient(
             self.cookies[name] = value
 
     def _request_with_retry(self, method: str, url: str, **kwargs) -> httpx.Response:
+        target = httpx.URL(url)
+        allowed = {httpx.URL(host).host for host in (EDITH_HOST, CREATOR_HOST, HOME_URL, UPLOAD_HOST)}
+        if target.scheme != "https" or target.host not in allowed or target.port is not None or target.userinfo:
+            raise XhsApiError("Untrusted request destination")
         self._rate_limit_delay()
         last_exc: Exception | None = None
 
         for attempt in range(self._max_retries):
             try:
                 resp = self._http.request(method, url, **kwargs)
+                if resp.is_redirect:
+                    raise XhsApiError("Redirect blocked")
                 self._merge_response_cookies(resp)
                 self._mark_request()
+                if method != "GET":
+                    if resp.status_code >= 500 or resp.status_code == 429:
+                        raise XhsApiError("Request failed. Check account before retrying.")
+                    return resp
                 if resp.status_code in (429, 500, 502, 503, 504):
                     wait = (2 ** attempt) + random.uniform(0, 1)
                     logger.warning(
                         "HTTP %d from %s, retrying in %.1fs (attempt %d/%d)",
-                        resp.status_code, url[:80], wait, attempt + 1, self._max_retries,
+                        resp.status_code, target.host, wait, attempt + 1, self._max_retries,
                     )
                     time.sleep(wait)
                     continue
                 return resp
             except (httpx.TimeoutException, httpx.NetworkError) as exc:
+                if method != "GET":
+                    raise XhsApiError("Request outcome unknown. Check account before retrying.") from None
                 last_exc = exc
                 wait = (2 ** attempt) + random.uniform(0, 1)
                 logger.warning(
@@ -196,7 +208,6 @@ class XhsClient(
         sign_headers = sign_main_api("GET", uri, self.cookies, params=params)
         full_uri = build_get_uri(uri, params)
         url = f"{EDITH_HOST}{full_uri}"
-        logger.debug("GET %s", url)
         resp = self._request_with_retry("GET", url, headers={**self._base_headers(), **sign_headers})
         return self._handle_response(resp)
 
@@ -211,7 +222,6 @@ class XhsClient(
         headers = {**self._base_headers(), **sign_headers}
         if header_overrides:
             headers.update(header_overrides)
-        logger.debug("POST %s", url)
         body = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
         resp = self._request_with_retry("POST", url, headers=headers, content=body)
         return self._handle_response(resp)
@@ -235,7 +245,6 @@ class XhsClient(
             "origin": CREATOR_HOST,
             "referer": f"{CREATOR_HOST}/",
         }
-        logger.debug("Creator GET %s", url)
         resp = self._request_with_retry("GET", url, headers=headers)
         return self._handle_response(resp)
 
@@ -250,7 +259,6 @@ class XhsClient(
             "origin": CREATOR_HOST,
             "referer": f"{CREATOR_HOST}/",
         }
-        logger.debug("Creator POST %s", url)
         body = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
         resp = self._request_with_retry("POST", url, headers=headers, content=body)
         return self._handle_response(resp)

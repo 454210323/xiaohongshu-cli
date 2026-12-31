@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import mimetypes
@@ -13,6 +14,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any
 
+from . import vault
 from .constants import CREATOR_HOST, HOME_URL, UPLOAD_HOST, USER_AGENT
 from .cookies import (
     cache_note_context,
@@ -62,7 +64,7 @@ def _search_session_key(keyword: str, sort: str, note_type: int) -> tuple[str, s
 
 
 def _search_session_path() -> Path:
-    return get_config_dir() / "search_sessions.json"
+    return get_config_dir() / "search_sessions.enc"
 
 
 def _serialize_search_session_key(key: tuple[str, str, int]) -> str:
@@ -87,8 +89,8 @@ def _load_search_session_cache_from_disk(path: Path) -> OrderedDict[tuple[str, s
     if not path.exists():
         return OrderedDict()
     try:
-        data = json.loads(path.read_text())
-    except (OSError, json.JSONDecodeError):
+        data = vault.load(path)
+    except (OSError, ValueError):
         return OrderedDict()
     if not isinstance(data, dict):
         return OrderedDict()
@@ -117,8 +119,7 @@ def _save_search_session_cache(path: Path) -> None:
         )
         for key, value in _SEARCH_SESSION_CACHE.items()
     )
-    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False))
-    path.chmod(0o600)
+    vault.save(path, payload)
 
 
 def _ensure_search_session_cache_loaded() -> None:
@@ -552,9 +553,13 @@ class CreatorEndpointsMixin:
         token: str,
         file_path: str,
         content_type: str | None = None,
+        *,
+        expected_hash: str,
     ) -> None:
         with open(file_path, "rb") as f:
             file_data = f.read()
+        if hashlib.sha256(file_data).hexdigest() != expected_hash:
+            raise XhsApiError("Image changed after review")
 
         url = f"{UPLOAD_HOST}/{file_id}"
         content_type = content_type or mimetypes.guess_type(file_path)[0] or "application/octet-stream"

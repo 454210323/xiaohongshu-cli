@@ -104,12 +104,9 @@ def reply(ctx, id_or_url: str, comment_id: str, content: str, as_json: bool, as_
 @click.argument("note_id")
 @click.argument("comment_id")
 @structured_output_options
-@click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
 @click.pass_context
-def delete_comment(ctx, note_id: str, comment_id: str, as_json: bool, as_yaml: bool, yes: bool):
+def delete_comment(ctx, note_id: str, comment_id: str, as_json: bool, as_yaml: bool):
     """Delete a comment you posted."""
-    if not yes:
-        click.confirm(f"Delete comment {comment_id} on note {note_id}?", abort=True)
 
     handle_command(
         ctx,

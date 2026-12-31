@@ -1,0 +1,22 @@
+#!/bin/bash
+set -eu
+root=$(cd -- "$(dirname -- "$0")" && pwd -P)
+state="${XDG_STATE_HOME:-$HOME/.local/state}/xhs-safe"
+umask 077
+mkdir -p "$state/media" "$state/private"
+[[ ! -L "$state" && ! -L "$state/media" && ! -L "$state/private" ]] || exit 1
+args=()
+if [[ ${1:-} == --offline-test ]]; then
+  args+=(--unshare-net --tmpfs /state --tmpfs /media --ro-bind "$root/pyproject.toml" /app/pyproject.toml --ro-bind "$root/tests" /app/tests)
+  set -- -m pytest -p no:cacheprovider -q -m "not smoke" --ignore=tests/test_integration.py
+else
+  args+=(--bind "$state/private" /state --ro-bind "$state/media" /media)
+  set -- -m xhs_cli "$@"
+fi
+exec bwrap --die-with-parent --new-session --unshare-pid --unshare-ipc --unshare-uts \
+  --clearenv --setenv HOME /state --setenv PATH /app/.venv/bin:/usr/bin --setenv LANG C.UTF-8 \
+  --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin \
+  --ro-bind /etc/ssl/certs /etc/ssl/certs --ro-bind /etc/resolv.conf /etc/resolv.conf \
+  --ro-bind /etc/hosts /etc/hosts --dev /dev --proc /proc --tmpfs /tmp \
+  --ro-bind "$root/.venv" /app/.venv --ro-bind "$root/xhs_cli" /app/xhs_cli \
+  "${args[@]}" --chdir /app /app/.venv/bin/python -B "$@"

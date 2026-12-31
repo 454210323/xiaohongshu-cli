@@ -4,7 +4,7 @@ import pytest
 
 from xhs_cli.command_normalizers import normalize_xhs_user_payload
 from xhs_cli.exceptions import XhsApiError
-from xhs_cli.qr_login import BrowserQrLoginUnavailable, _normalize_browser_cookies, qrcode_login
+from xhs_cli.qr_login import qrcode_login
 
 
 class _FakeQrClient:
@@ -111,15 +111,13 @@ class _SelfInfoFallbackQrClient(_FakeQrClient):
         }
 
 
-def test_qrcode_login_completes_after_confirmation_and_saves_real_session(monkeypatch):
-    saved = []
+def test_qrcode_login_completes_after_confirmation_and_returns_session(monkeypatch):
 
     monkeypatch.setattr("xhs_cli.qr_login.XhsClient", _FakeQrClient)
     monkeypatch.setattr("xhs_cli.qr_login._generate_a1", lambda: "a1-fixed")
     monkeypatch.setattr("xhs_cli.qr_login._generate_webid", lambda: "webid-fixed")
     monkeypatch.setattr("xhs_cli.qr_login._display_qr_in_terminal", lambda data: True)
     monkeypatch.setattr("xhs_cli.qr_login.time.sleep", lambda seconds: None)
-    monkeypatch.setattr("xhs_cli.qr_login.save_cookies", lambda cookies: saved.append(cookies))
 
     cookies = qrcode_login(timeout_s=1)
     client = _FakeQrClient.instances[-1]
@@ -135,18 +133,15 @@ def test_qrcode_login_completes_after_confirmation_and_saves_real_session(monkey
         "web_session": "real-session",
         "web_session_sec": "real-sec",
     }
-    assert saved == [cookies]
 
 
 def test_qrcode_login_accepts_confirmed_user_from_self_info_fallback(monkeypatch):
-    saved = []
 
     monkeypatch.setattr("xhs_cli.qr_login.XhsClient", _SelfInfoFallbackQrClient)
     monkeypatch.setattr("xhs_cli.qr_login._generate_a1", lambda: "a1-fixed")
     monkeypatch.setattr("xhs_cli.qr_login._generate_webid", lambda: "webid-fixed")
     monkeypatch.setattr("xhs_cli.qr_login._display_qr_in_terminal", lambda data: True)
     monkeypatch.setattr("xhs_cli.qr_login.time.sleep", lambda seconds: None)
-    monkeypatch.setattr("xhs_cli.qr_login.save_cookies", lambda cookies: saved.append(cookies))
 
     cookies = qrcode_login(timeout_s=1)
     client = _SelfInfoFallbackQrClient.instances[-1]
@@ -160,7 +155,6 @@ def test_qrcode_login_accepts_confirmed_user_from_self_info_fallback(monkeypatch
         "web_session": "real-session",
         "web_session_sec": "real-sec",
     }
-    assert saved == [cookies]
 
 
 def test_qrcode_login_rejects_mismatched_confirmed_user(monkeypatch):
@@ -169,68 +163,9 @@ def test_qrcode_login_rejects_mismatched_confirmed_user(monkeypatch):
     monkeypatch.setattr("xhs_cli.qr_login._generate_webid", lambda: "webid-fixed")
     monkeypatch.setattr("xhs_cli.qr_login._display_qr_in_terminal", lambda data: True)
     monkeypatch.setattr("xhs_cli.qr_login.time.sleep", lambda seconds: None)
-    monkeypatch.setattr("xhs_cli.qr_login.save_cookies", lambda cookies: None)
 
     with pytest.raises(XhsApiError, match="completion never returned"):
         qrcode_login(timeout_s=1)
-
-
-def test_qrcode_login_prefers_browser_assisted_backend(monkeypatch):
-    saved = []
-
-    monkeypatch.setattr(
-        "xhs_cli.qr_login._browser_assisted_qrcode_login",
-        lambda **kwargs: {
-            "a1": "a1-browser",
-            "webId": "webid-browser",
-            "web_session": "0400-browser",
-            "web_session_sec": "secure-browser",
-            "id_token": "token-browser",
-        },
-    )
-
-    cookies = qrcode_login(timeout_s=1, prefer_browser_assisted=True)
-
-    assert cookies["web_session"] == "0400-browser"
-    assert cookies["id_token"] == "token-browser"
-    assert saved == []
-
-
-def test_qrcode_login_falls_back_when_browser_backend_unavailable(monkeypatch):
-    monkeypatch.setattr(
-        "xhs_cli.qr_login._browser_assisted_qrcode_login",
-        lambda **kwargs: (_ for _ in ()).throw(BrowserQrLoginUnavailable("missing camoufox")),
-    )
-    monkeypatch.setattr(
-        "xhs_cli.qr_login._http_qrcode_login",
-        lambda **kwargs: {
-            "a1": "a1-http",
-            "webId": "webid-http",
-            "web_session": "http-session",
-        },
-    )
-
-    cookies = qrcode_login(timeout_s=1, prefer_browser_assisted=True)
-
-    assert cookies == {
-        "a1": "a1-http",
-        "webId": "webid-http",
-        "web_session": "http-session",
-    }
-
-
-def test_normalize_browser_cookies_uses_allowlist():
-    cookies = _normalize_browser_cookies([
-        {"name": "a1", "value": "a1-value", "domain": ".xiaohongshu.com"},
-        {"name": "web_session", "value": "session-value", "domain": ".xiaohongshu.com"},
-        {"name": "customer-sso-sid", "value": "skip-me", "domain": ".xiaohongshu.com"},
-        {"name": "creator_only", "value": "skip-me-too", "domain": "creator.xiaohongshu.com"},
-    ])
-
-    assert cookies == {
-        "a1": "a1-value",
-        "web_session": "session-value",
-    }
 
 
 def test_normalize_xhs_user_payload_reads_basic_info():

@@ -22,12 +22,10 @@ dependencies = [
     "httpx>=0.27",
     "click>=8.0",
     "rich>=13.0",
-    "browser-cookie3>=0.19",
     "pycryptodome>=3.20",
     "xhshow>=0.1.9",
     "PyYAML>=6.0",
     "qrcode>=7.0",
-    "camoufox>=0.4.11",
 ]
 
 [project.optional-dependencies]

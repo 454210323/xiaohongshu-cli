@@ -1,50 +1,14 @@
-"""
-Integration tests for XHS API client.
-
-These tests require actual XHS cookies (a logged-in browser session).
-They test against the real XHS API to verify the complete signing + request pipeline.
-
-Run with: uv run pytest tests/test_integration.py -v
-Skip if no cookies available.
-
-Write operations are tested as self-cleaning PAIRS:
-  - like + unlike → net effect = zero
-  - favorite + unfavorite → net effect = zero
-  - comment + delete-comment → net effect = zero
-  The undo operation always runs in a `finally` block.
-"""
-
+"""Archived upstream live tests. Do not run against personal accounts."""
 import time
 
 import pytest
 
 from xhs_cli.client import XhsClient
-from xhs_cli.cookies import get_cookies
-from xhs_cli.exceptions import NoCookieError, SessionExpiredError, XhsApiError
+from xhs_cli.exceptions import XhsApiError
 
+cookies = None
+pytest.skip("Live account mutations disabled in this fork", allow_module_level=True)
 
-def _get_test_cookies():
-    """Try to get valid cookies for integration testing."""
-    try:
-        cookies = get_cookies("chrome")
-        with XhsClient(cookies) as client:
-            client.get_self_info()
-        return cookies
-    except SessionExpiredError:
-        try:
-            cookies = get_cookies("chrome", force_refresh=True)
-            with XhsClient(cookies) as client:
-                client.get_self_info()
-            return cookies
-        except (NoCookieError, SessionExpiredError, XhsApiError, Exception):
-            return None
-    except (NoCookieError, Exception):
-        return None
-
-
-# Skip all integration tests if no valid cookies are available
-cookies = _get_test_cookies()
-pytestmark = pytest.mark.skipif(cookies is None, reason="No valid XHS cookies available for integration testing")
 
 # Cached values (discovered once, reused across tests)
 _CACHED_NOTE_ID = None

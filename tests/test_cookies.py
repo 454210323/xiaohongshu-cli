@@ -5,6 +5,7 @@ import time
 
 import pytest
 
+from xhs_cli import vault
 from xhs_cli.cookies import (
     NOTE_CONTEXT_TTL_SECONDS,
     cache_note_context,
@@ -84,31 +85,14 @@ class TestCookiesToString:
         assert "; " in result
 
 
-class TestGetCookies:
-    def test_prefers_saved_cookies_by_default(self, monkeypatch):
-        monkeypatch.setattr("xhs_cli.cookies.load_saved_cookies", lambda: {"a1": "saved"})
-        monkeypatch.setattr(
-            "xhs_cli.cookies.extract_browser_cookies",
-            lambda source: ("chrome", {"a1": "fresh"}),
-        )
-
-        browser, cookies = get_cookies("chrome")
-        assert browser == "saved"
-        assert cookies == {"a1": "saved"}
-
-    def test_force_refresh_bypasses_saved_cookies(self, monkeypatch):
-        monkeypatch.setattr("xhs_cli.cookies.load_saved_cookies", lambda: {"a1": "saved"})
-        monkeypatch.setattr(
-            "xhs_cli.cookies.extract_browser_cookies",
-            lambda source: ("chrome", {"a1": "fresh"}),
-        )
-        saved = []
-        monkeypatch.setattr("xhs_cli.cookies.save_cookies", lambda cookies: saved.append(cookies))
-
-        browser, cookies = get_cookies("chrome", force_refresh=True)
-        assert browser == "chrome"
-        assert cookies == {"a1": "fresh"}
-        assert saved == [{"a1": "fresh"}]
+def test_saved_session_expires(tmp_config_dir, monkeypatch):
+    from xhs_cli.exceptions import NoCookieError
+    save_cookies({"a1": "secret"})
+    assert get_cookies() == ("saved", {"a1": "secret"})
+    future = time.time() + 8 * 86400
+    monkeypatch.setattr(time, "time", lambda: future)
+    with pytest.raises(NoCookieError):
+        get_cookies()
 
 
 class TestNoteContextCache:
@@ -121,19 +105,16 @@ class TestNoteContextCache:
         assert context["source"] == "pc_search"
         assert context["context"] == "search"
 
-    def test_load_token_cache_keeps_legacy_entries_compatible(self, tmp_config_dir):
+    def test_reject_plaintext_cache(self, tmp_config_dir):
         get_token_cache_path().write_text('{"note-1":"legacy-token"}')
 
         cache = load_token_cache()
-        assert cache["note-1"]["token"] == "legacy-token"
-        assert cache["note-1"]["source"] == ""
+        assert cache == {}
 
     def test_expired_note_context_is_not_returned(self, tmp_config_dir):
         stale_ts = time.time() - NOTE_CONTEXT_TTL_SECONDS - 10
-        get_token_cache_path().write_text(
-            f'{{"note-1":{{"token":"stale-token","source":"pc_search","ts":{stale_ts}}}}}'
-        )
-
+        from xhs_cli.vault import save
+        save(get_token_cache_path(), {"note-1": {"token": "stale", "ts": stale_ts}})
         assert get_cached_note_context("note-1") == {}
 
 
@@ -164,7 +145,7 @@ class TestNoteIndexCache:
         save_note_index([])
 
         assert get_note_by_index(1) is None
-        assert get_index_cache_path().read_text() == "[]"
+        assert vault.load(get_index_cache_path()) == []
 
     def test_index_file_permissions(self, tmp_config_dir):
         save_note_index([{"note_id": "note-1", "xsec_token": "", "xsec_source": ""}])
@@ -173,7 +154,7 @@ class TestNoteIndexCache:
         assert stat.st_mode & 0o777 == 0o600
 
     def test_index_normalizes_missing_optional_fields(self, tmp_config_dir):
-        get_index_cache_path().write_text('[{"note_id":"note-1"}]')
+        vault.save(get_index_cache_path(), [{"note_id": "note-1"}])
 
         assert get_note_by_index(1) == {
             "note_id": "note-1",
